@@ -1,0 +1,24 @@
+# 妙音克隆 (MiaoYin Clone) - 依赖清单
+# 基于 WORLD 声码器的语音克隆系统
+
+# Web 框架
+fastapi>=0.100.0
+uvicorn>=0.23.0
+python-multipart>=0.0.6
+aiofiles>=23.0
+
+# 音频处理
+librosa>=0.10.0
+soundfile>=0.12.0
+pydub>=0.25.0
+pyworld>=0.3.0
+scipy>=1.11.0
+numpy>=1.24.0
+
+# TTS 引擎
+torch>=2.0.0
+mecab-python3>=1.0.0
+unidic-lite>=1.0.0
+
+# MeloTTS 依赖（需额外从 GitHub 安装）
+# pip install git+https://github.com/myshell-ai/MeloTTS.git

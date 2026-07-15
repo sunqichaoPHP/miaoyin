@@ -1,0 +1,50 @@
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+dist/
+build/
+*.so
+
+# ===== 虚拟环境 =====
+.venv/
+venv/
+env/
+ENV/
+
+# ===== 第三方依赖（需按 README 单独 clone）=====
+MeloTTS/
+OpenVoice/
+
+# ===== 音频文件（运行时生成）=====
+miaoyin/uploads/*
+!miaoyin/uploads/.gitkeep
+miaoyin/outputs/*
+!miaoyin/outputs/.gitkeep
+
+# ===== IDE / 编辑器 =====
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# ===== 环境变量 =====
+.env
+.env.local
+.env.*.local
+
+# ===== 日志 =====
+*.log
+logs/
+
+# ===== Jupyter =====
+.ipynb_checkpoints/
+*.ipynb
+
+# ===== 其他 =====
+*.tmp
+*.temp
+.codebuddy/

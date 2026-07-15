@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>妙音克隆 - AI 语音克隆系统</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <!-- 顶部导航 -->
+    <header class="header">
+        <div class="header-inner">
+            <div class="logo">
+                <svg class="logo-icon" viewBox="0 0 32 32" fill="none">
+                    <circle cx="16" cy="10" r="8" fill="url(#logo-grad)"/>
+                    <path d="M8 28 Q16 18 24 28" stroke="url(#logo-grad)" stroke-width="3" fill="none" stroke-linecap="round"/>
+                    <defs>
+                        <linearGradient id="logo-grad" x1="0" y1="0" x2="32" y2="32">
+                            <stop offset="0%" stop-color="#6366f1"/>
+                            <stop offset="100%" stop-color="#ec4899"/>
+                        </linearGradient>
+                    </defs>
+                </svg>
+                <span class="logo-text">妙音克隆</span>
+            </div>
+            <nav class="nav">
+                <a href="#clone-section" class="nav-link active">语音克隆</a>
+                <a href="#tts-section" class="nav-link">文字转语音</a>
+                <a href="#about-section" class="nav-link">关于</a>
+            </nav>
+            <div class="header-status">
+                <span class="status-dot" id="status-dot"></span>
+                <span id="status-text">服务就绪</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="main">
+        <!-- 英雄区域 -->
+        <section class="hero">
+            <h1 class="hero-title">
+                <span class="gradient-text">魔法般</span>的声音克隆体验
+            </h1>
+            <p class="hero-subtitle">
+                只需一段音频，让你的声音说出任何你想说的话。<br>
+                基于 AI 驱动的音色特征提取与 WORLD 声码器转换技术。
+            </p>
+        </section>
+
+        <!-- 语音克隆面板 -->
+        <section id="clone-section" class="panel-section">
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-header-icon">🎙️</div>
+                    <div>
+                        <h2>语音克隆</h2>
+                        <p class="panel-desc">上传参考音频，让 AI 用这个声音说你想说的话</p>
+                    </div>
+                </div>
+
+                <div class="clone-layout">
+                    <!-- 左侧：输入区域 -->
+                    <div class="clone-input-area">
+                        <!-- 文本输入 -->
+                        <div class="form-group">
+                            <label class="form-label">
+                                <span class="label-icon">📝</span> 要说的文本
+                                <span class="char-count" id="char-count">0/500</span>
+                            </label>
+                            <textarea
+                                id="text-input"
+                                class="form-textarea"
+                                placeholder="在这里输入你想让克隆声音说的内容...&#10;&#10;例如：大家好，欢迎来到妙音克隆。今天天气真不错，我们一起去公园散步吧！"
+                                maxlength="500"
+                                rows="4"
+                            ></textarea>
+                            <div class="form-hint">支持中文和英文，最多 500 个字符</div>
+                        </div>
+
+                        <!-- 参考音频 -->
+                        <div class="form-group">
+                            <label class="form-label">
+                                <span class="label-icon">🎤</span> 参考音频（要克隆的音色）
+                            </label>
+                            <!-- 模式切换 -->
+                            <div class="mode-switcher">
+                                <button class="mode-btn active" data-mode="upload" id="mode-upload-btn">
+                                    <span>📁</span> 上传文件
+                                </button>
+                                <button class="mode-btn" data-mode="record" id="mode-record-btn">
+                                    <span>🎙️</span> 实时录制
+                                </button>
+                            </div>
+                            <!-- 上传模式 -->
+                            <div class="upload-area" id="upload-area">
+                                <input type="file" id="ref-audio-input" accept="audio/*" hidden>
+                                <div class="upload-placeholder" id="upload-placeholder">
+                                    <svg class="upload-icon" viewBox="0 0 48 48" fill="none">
+                                        <path d="M24 8v24M16 20l8-12 8 12" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                                        <path d="M8 32v4a4 4 0 004 4h24a4 4 0 004-4v-4" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                                    </svg>
+                                    <p>点击或拖拽音频文件到此处</p>
+                                    <span>支持 MP3、WAV、M4A 等常见格式</span>
+                                </div>
+                                <div class="upload-preview hidden" id="upload-preview">
+                                    <div class="audio-waveform" id="waveform"></div>
+                                    <div class="audio-info">
+                                        <span class="audio-name" id="audio-name"></span>
+                                        <button class="btn-icon" id="clear-audio" title="移除">✕</button>
+                                    </div>
+                                </div>
+                            </div>
+                            <!-- 录制模式 -->
+                            <div class="record-area hidden" id="record-area">
+                                <div class="record-standby" id="record-standby">
+                                    <button class="record-btn-start" id="record-start-btn">
+                                        <svg class="record-mic-icon" viewBox="0 0 32 32" fill="none">
+                                            <rect x="10" y="2" width="12" height="18" rx="6" stroke="currentColor" stroke-width="2.5"/>
+                                            <path d="M6 14v4a10 10 0 0020 0v-4" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                                            <path d="M16 22v6M12 28h8" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                                        </svg>
+                                        <span>点击开始录制</span>
+                                    </button>
+                                    <p class="record-hint">录制 3-15 秒清晰人声，效果最佳</p>
+                                </div>
+                                <div class="record-active hidden" id="record-active">
+                                    <div class="record-indicator">
+                                        <span class="record-dot"></span>
+                                        <span class="record-timer" id="record-timer">00:00</span>
+                                    </div>
+                                    <div class="record-wave-bars" id="record-wave-bars">
+                                        <span class="wave-bar"></span><span class="wave-bar"></span>
+                                        <span class="wave-bar"></span><span class="wave-bar"></span>
+                                        <span class="wave-bar"></span><span class="wave-bar"></span>
+                                        <span class="wave-bar"></span><span class="wave-bar"></span>
+                                    </div>
+                                    <button class="btn-record-stop" id="record-stop-btn">
+                                        <svg viewBox="0 0 16 16" width="14" height="14"><rect x="2" y="2" width="12" height="12" rx="2" fill="currentColor"/></svg>
+                                        停止录制
+                                    </button>
+                                </div>
+                                <div class="record-preview hidden" id="record-preview">
+                                    <div class="audio-waveform"></div>
+                                    <div class="audio-info">
+                                        <span class="audio-name" id="record-audio-name">录制音频</span>
+                                        <div class="record-preview-actions">
+                                            <audio id="record-preview-audio" class="audio-player-sm" controls></audio>
+                                            <button class="btn-icon" id="re-record-btn" title="重新录制">🔄</button>
+                                            <button class="btn-icon" id="clear-record-btn" title="清除">✕</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="form-hint">
+                                建议使用 3-15 秒清晰人声，效果最佳
+                            </div>
+                        </div>
+
+                        <!-- 高级参数 -->
+                        <details class="advanced-params">
+                            <summary class="advanced-toggle">
+                                <span>⚙️ 高级参数调整</span>
+                                <svg class="toggle-arrow" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+                            </summary>
+                            <div class="advanced-body">
+                                <div class="param-row">
+                                    <div class="param-info">
+                                        <span class="param-label">克隆强度</span>
+                                        <span class="param-value" id="blend-value">70%</span>
+                                    </div>
+                                    <input type="range" id="blend-strength" min="0" max="100" value="70" class="range-slider">
+                                </div>
+                                <div class="param-row">
+                                    <div class="param-info">
+                                        <span class="param-label">音高偏移</span>
+                                        <span class="param-value" id="pitch-value">0 半音</span>
+                                    </div>
+                                    <input type="range" id="pitch-shift" min="-12" max="12" value="0" class="range-slider">
+                                </div>
+                                <div class="param-row">
+                                    <div class="param-info">
+                                        <span class="param-label">语速</span>
+                                        <span class="param-value" id="speed-value">1.0x</span>
+                                    </div>
+                                    <input type="range" id="speed" min="0.5" max="2.0" step="0.1" value="1.0" class="range-slider">
+                                </div>
+                                <div class="param-row">
+                                    <div class="param-info">
+                                        <span class="param-label">基础音色</span>
+                                    </div>
+                                    <select id="speaker-id" class="form-select">
+                                        <option value="0">默认女声</option>
+                                        <option value="1">温柔女声</option>
+                                        <option value="2">知性女声</option>
+                                        <option value="3">沉稳男声</option>
+                                        <option value="4">阳光男声</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </details>
+
+                        <!-- 操作按钮 -->
+                        <div class="action-row">
+                            <button id="clone-btn" class="btn-primary" disabled>
+                                <span class="btn-icon-inline">✨</span> 开始克隆
+                            </button>
+                            <button id="analyze-btn" class="btn-secondary" disabled>
+                                <span class="btn-icon-inline">🔍</span> 分析音色
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 右侧：输出区域 -->
+                    <div class="clone-output-area">
+                        <div class="output-placeholder" id="output-placeholder">
+                            <div class="output-placeholder-content">
+                                <svg class="output-empty-icon" viewBox="0 0 80 80" fill="none">
+                                    <circle cx="40" cy="40" r="36" stroke="currentColor" stroke-width="2" opacity="0.3"/>
+                                    <path d="M28 40 L36 48 L52 32" stroke="currentColor" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.4"/>
+                                </svg>
+                                <h3>等待生成</h3>
+                                <p>输入文本并上传参考音频后<br>点击「开始克隆」生成语音</p>
+                            </div>
+                        </div>
+
+                        <div class="output-result hidden" id="output-result">
+                            <h3 class="result-title">🎉 克隆成功！</h3>
+
+                            <div class="result-card" id="cloned-card">
+                                <div class="result-label">🔮 克隆后语音</div>
+                                <audio id="cloned-audio" class="audio-player" controls></audio>
+                                <button id="download-cloned" class="btn-download">
+                                    <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 12L3 7h3V2h4v5h3zM3 13h10v1H3z" fill="currentColor"/></svg>
+                                    下载
+                                </button>
+                            </div>
+
+                            <div class="result-card" id="tts-card">
+                                <div class="result-label">📢 原始合成语音（对比用）</div>
+                                <audio id="tts-audio" class="audio-player" controls></audio>
+                            </div>
+
+                            <div class="voice-profile-card" id="voice-profile">
+                                <div class="result-label">📊 检测到的音色特征</div>
+                                <div class="profile-grid">
+                                    <div class="profile-item">
+                                        <span class="profile-value" id="profile-pitch">--</span>
+                                        <span class="profile-key">基频均值 (Hz)</span>
+                                    </div>
+                                    <div class="profile-item">
+                                        <span class="profile-value" id="profile-range">--</span>
+                                        <span class="profile-key">音高范围 (Hz)</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TTS 面板 -->
+        <section id="tts-section" class="panel-section">
+            <div class="panel-card">
+                <div class="panel-header">
+                    <div class="panel-header-icon">🔊</div>
+                    <div>
+                        <h2>文字转语音</h2>
+                        <p class="panel-desc">不克隆音色，直接使用内置音色进行语音合成</p>
+                    </div>
+                </div>
+                <div class="tts-layout">
+                    <div class="form-group">
+                        <label class="form-label">
+                            <span class="label-icon">📝</span> 输入文本
+                            <span class="char-count" id="tts-char-count">0/500</span>
+                        </label>
+                        <textarea
+                            id="tts-text-input"
+                            class="form-textarea"
+                            placeholder="输入要合成的文本..."
+                            maxlength="500"
+                            rows="3"
+                        ></textarea>
+                    </div>
+                    <div class="tts-controls">
+                        <select id="tts-speaker-id" class="form-select">
+                            <option value="0">默认女声</option>
+                            <option value="1">温柔女声</option>
+                            <option value="2">知性女声</option>
+                            <option value="3">沉稳男声</option>
+                            <option value="4">阳光男声</option>
+                        </select>
+                        <select id="tts-speed" class="form-select select-sm">
+                            <option value="0.8">0.8x 慢速</option>
+                            <option value="1.0" selected>1.0x 正常</option>
+                            <option value="1.3">1.3x 快速</option>
+                            <option value="1.5">1.5x 较快</option>
+                        </select>
+                        <button id="tts-btn" class="btn-primary btn-sm">
+                            <span class="btn-icon-inline">🔊</span> 生成语音
+                        </button>
+                    </div>
+                    <div class="tts-result hidden" id="tts-result">
+                        <audio id="tts-result-audio" class="audio-player" controls></audio>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 关于面板 -->
+        <section id="about-section" class="panel-section">
+            <div class="panel-card about-card">
+                <div class="panel-header">
+                    <div class="panel-header-icon">💡</div>
+                    <div>
+                        <h2>关于妙音克隆</h2>
+                        <p class="panel-desc">技术原理与使用说明</p>
+                    </div>
+                </div>
+                <div class="about-content">
+                    <div class="about-grid">
+                        <div class="about-item">
+                            <h4>🎯 核心技术</h4>
+                            <p>采用 WORLD 声码器进行音色特征提取与频谱变换，结合 MeloTTS 文本转语音引擎，实现高质量的语音克隆。</p>
+                        </div>
+                        <div class="about-item">
+                            <h4>🔄 工作流程</h4>
+                            <p>上传参考音频 → 提取音色特征（基频/频谱包络）→ 文本合成 TTS 语音 → WORLD 声码器音色转换 → 生成克隆音频</p>
+                        </div>
+                        <div class="about-item">
+                            <h4>📋 使用建议</h4>
+                            <p>参考音频建议 3-15 秒，需包含清晰人声。克隆强度 50%-80% 效果最佳。支持中文和英文文本合成。</p>
+                        </div>
+                        <div class="about-item">
+                            <h4>🔓 开源协议</h4>
+                            <p>MIT 开源协议，可自由使用、修改和分发。欢迎在 GitHub 上贡献代码或提出建议。</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 底部 -->
+    <footer class="footer">
+        <p>妙音克隆 MiaoYin Clone — 基于 WORLD 声码器的 AI 语音克隆系统</p>
+        <p class="footer-sub">MIT License · Made with ❤️</p>
+    </footer>
+
+    <!-- 加载动画 -->
+    <div class="loading-overlay hidden" id="loading-overlay">
+        <div class="loading-spinner">
+            <div class="spinner-ring"></div>
+            <p id="loading-text">正在处理...</p>
+        </div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
