@@ -13,15 +13,18 @@ venv/
 env/
 ENV/
 
-# ===== 第三方依赖（需按 README 单独 clone）=====
-MeloTTS/
-OpenVoice/
-
 # ===== 音频文件（运行时生成）=====
-miaoyin/uploads/*
-!miaoyin/uploads/.gitkeep
-miaoyin/outputs/*
-!miaoyin/outputs/.gitkeep
+uploads/*
+!uploads/.gitkeep
+outputs/*
+!outputs/.gitkeep
+
+# ===== 模型目录（按需下载）=====
+models/
+
+# ===== Reasonix 工具配置（不提交）=====
+.reasonix/
+reasonix.toml
 
 # ===== IDE / 编辑器 =====
 .vscode/
@@ -31,20 +34,8 @@ miaoyin/outputs/*
 *~
 .DS_Store
 
-# ===== 环境变量 =====
+# ===== 环境变量 / 日志 =====
 .env
 .env.local
-.env.*.local
-
-# ===== 日志 =====
 *.log
 logs/
-
-# ===== Jupyter =====
-.ipynb_checkpoints/
-*.ipynb
-
-# ===== 其他 =====
-*.tmp
-*.temp
-.codebuddy/

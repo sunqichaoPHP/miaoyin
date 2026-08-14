@@ -8,6 +8,7 @@ import uuid
 import time
 import hashlib
 import asyncio
+import logging
 from pathlib import Path
 from typing import Optional
 
@@ -25,23 +26,90 @@ from .voice_cloner_ov import OpenVoiceCloner
 
 def load_audio_safe(file_path, sr=22050, mono=True):
     """安全加载音频文件，自动处理 webm 等非标准格式"""
-    try:
-        audio, sample_rate = librosa.load(str(file_path), sr=sr, mono=mono)
-        return audio, sample_rate
-    except Exception:
-        # 尝试用 pydub + ffmpeg 转换
+    ext = os.path.splitext(str(file_path))[1].lower()
+
+    # 优先使用 pydub + ffmpeg 处理非标准格式（webm, ogg 等）
+    if ext in ('.webm', '.ogg', '.opus', '.m4a', '.aac', '.flac'):
         try:
             from pydub import AudioSegment
-            ext = os.path.splitext(str(file_path))[1].lower()
             audio_seg = AudioSegment.from_file(str(file_path), format=ext.lstrip('.'))
             if audio_seg.channels > 1 and mono:
                 audio_seg = audio_seg.set_channels(1)
             if audio_seg.frame_rate != sr:
                 audio_seg = audio_seg.set_frame_rate(sr)
-            samples = np.array(audio_seg.get_array_of_samples(), dtype=np.float32) / 32768.0
+            samples = np.array(audio_seg.get_array_of_samples(), dtype=np.float32)
+            # 归一化到 [-1, 1] 范围
+            max_val = float(1 << (8 * audio_seg.sample_width - 1))
+            samples = samples / max_val
             return samples, sr
         except Exception as e:
-            raise ValueError(f"无法加载音频文件 (格式不支持): {e}")
+            logger.warning(f"pydub 加载 {ext} 失败: {e}，尝试 librosa")
+
+    # 使用 librosa 加载（支持 wav, mp3 等常见格式）
+    try:
+        audio, sample_rate = librosa.load(str(file_path), sr=sr, mono=mono)
+        return audio, sample_rate
+    except Exception:
+        pass
+
+    # 最后回退到 pydub
+    try:
+        from pydub import AudioSegment
+        audio_seg = AudioSegment.from_file(str(file_path), format=ext.lstrip('.'))
+        if audio_seg.channels > 1 and mono:
+            audio_seg = audio_seg.set_channels(1)
+        if audio_seg.frame_rate != sr:
+            audio_seg = audio_seg.set_frame_rate(sr)
+        samples = np.array(audio_seg.get_array_of_samples(), dtype=np.float32)
+        max_val = float(1 << (8 * audio_seg.sample_width - 1))
+        samples = samples / max_val
+        return samples, sr
+    except Exception as e:
+        raise ValueError(f"无法加载音频文件 (格式不支持: {ext}): {e}")
+
+
+# ============= 日志与重试 =============
+logger = logging.getLogger("miaoyin")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+)
+
+
+async def retry_async(func, *args, max_retries: int = 2, delay: float = 1.0,
+                      label: str = "操作", **kwargs):
+    """
+    异步重试包装器。
+
+    对可能因瞬时问题（GPU 内存、模型加载竞争等）失败的操作进行重试。
+    仅对非 ValueError（参数错误）重试。
+
+    Args:
+        func: 可 await 的函数或普通函数
+        max_retries: 最大重试次数（不含首次）
+        delay: 重试间隔（秒）
+        label: 操作名称（用于日志）
+    """
+    last_exc = None
+    for attempt in range(max_retries + 1):
+        try:
+            result = func(*args, **kwargs)
+            if asyncio.iscoroutine(result):
+                result = await result
+            if attempt > 0:
+                logger.info(f"[{label}] 第 {attempt} 次重试成功")
+            return result
+        except ValueError:
+            # 参数错误不重试
+            raise
+        except Exception as e:
+            last_exc = e
+            if attempt < max_retries:
+                logger.warning(f"[{label}] 第 {attempt + 1} 次失败: {e}，{delay}s 后重试...")
+                await asyncio.sleep(delay)
+            else:
+                logger.error(f"[{label}] 重试 {max_retries} 次后仍失败: {e}")
+    raise last_exc
 
 # ============= 配置 =============
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -148,8 +216,8 @@ async def text_to_speech(
     if not text or len(text.strip()) == 0:
         raise HTTPException(status_code=400, detail="请输入要合成的文本")
 
-    if len(text) > 500:
-        raise HTTPException(status_code=400, detail="文本长度不能超过 500 字")
+    if len(text) > 2000:
+        raise HTTPException(status_code=400, detail="文本长度不能超过 2000 字")
 
     engine = await get_tts_engine()
 
@@ -165,15 +233,22 @@ async def text_to_speech(
     output_path = OUTPUT_DIR / f"tts_{file_id}.wav"
 
     try:
-        audio, sr = engine.synthesize(
+        audio, sr = await retry_async(
+            engine.synthesize,
             text=text,
             language=language,
             speaker_id=speaker_id,
             speed=speed,
+            max_retries=2,
+            delay=1.0,
+            label="TTS合成",
         )
         sf.write(str(output_path), audio, sr)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"语音合成失败: {str(e)}")
+        import traceback
+        logger.error(f"语音合成失败: {type(e).__name__}: {e}\n{traceback.format_exc()}")
+        detail = str(e) or type(e).__name__
+        raise HTTPException(status_code=500, detail=f"语音合成失败: {detail}")
 
     return {
         "success": True,
@@ -206,8 +281,8 @@ async def clone_voice(
     if not text or len(text.strip()) == 0:
         raise HTTPException(status_code=400, detail="请输入要合成的文本")
 
-    if len(text) > 500:
-        raise HTTPException(status_code=400, detail="文本长度不能超过 500 字")
+    if len(text) > 2000:
+        raise HTTPException(status_code=400, detail="文本长度不能超过 2000 字")
 
     # 参数范围限制
     blend_strength = max(0.0, min(1.0, blend_strength))
@@ -231,13 +306,17 @@ async def clone_voice(
         if language == 'auto':
             language = TTSEngine.detect_language(text)
 
-        # TTS 合成基础语音
+        # TTS 合成基础语音（带重试）
         engine = await get_tts_engine()
-        tts_audio, tts_sr = engine.synthesize(
+        tts_audio, tts_sr = await retry_async(
+            engine.synthesize,
             text=text,
             language=language,
             speaker_id=speaker_id,
             speed=speed,
+            max_retries=2,
+            delay=1.0,
+            label="TTS合成",
         )
 
         # 保存原始 TTS 音频
@@ -246,25 +325,40 @@ async def clone_voice(
         # 加载参考音频用于音色提取
         ref_audio_np, _ = load_audio_safe(str(ref_path), sr=22050, mono=True)
 
-        # 语音克隆（OpenVoice 深度学习方案）
+        # 检查参考音频最小时长
+        ref_duration = len(ref_audio_np) / 22050
+        if ref_duration < 0.5:
+            raise HTTPException(status_code=400, detail=f"参考音频过短 ({ref_duration:.1f}s)，请录制至少 0.5 秒")
+
+        logger.info(f"参考音频加载成功: {len(ref_audio_np)} 样本, {ref_duration:.1f}s")
+
+        # 语音克隆（OpenVoice 深度学习方案，带重试）
         cloner = await get_voice_cloner()
-        cloned_audio = cloner.clone_voice(
+        logger.info(f"开始音色转换: TTS {len(tts_audio)} 样本, 参考 {len(ref_audio_np)} 样本")
+        cloned_audio = await retry_async(
+            cloner.clone_voice,
             tts_audio=tts_audio,
             ref_audio=ref_audio_np,
             tts_sr=tts_sr,
             ref_sr=22050,
+            max_retries=1,
+            delay=1.0,
+            label="音色转换",
         )
 
         # 保存克隆后的音频（OpenVoice 输出为 22050 Hz）
         sf.write(str(output_path), cloned_audio, OpenVoiceCloner.OUTPUT_SAMPLE_RATE)
 
-        # 简化的音色特征
+        # 音色特征分析（WORLD 声码器提取 F0 统计量）
         profile = cloner.compute_voice_profile(ref_audio_np)
 
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"音频处理失败: {str(e)}")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"克隆失败: {str(e)}")
+        import traceback
+        logger.error(f"克隆失败: {type(e).__name__}: {e}\n{traceback.format_exc()}")
+        detail = str(e) or type(e).__name__
+        raise HTTPException(status_code=500, detail=f"克隆失败: {detail}")
 
     return {
         "success": True,
@@ -274,8 +368,13 @@ async def clone_voice(
         "language": language,
         "text": text,
         "voice_profile": {
-            "duration_seconds": round(profile.get('duration_seconds', 0), 1),
-            "model": "OpenVoice",
+            "pitch_hz": profile.get('pitch_hz'),
+            "pitch_range": profile.get('pitch_range'),
+            "pitch_mean_hz": profile.get('pitch_mean_hz'),
+            "pitch_min_hz": profile.get('pitch_min_hz'),
+            "pitch_max_hz": profile.get('pitch_max_hz'),
+            "duration_seconds": profile.get('duration_seconds', 0),
+            "model": profile.get('model', 'OpenVoice'),
         },
         "params": {
             "blend_strength": blend_strength,
@@ -306,15 +405,21 @@ async def analyze_voice(
         profile = cloner.compute_voice_profile(ref_audio_np)
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"音频分析失败: {str(e)}")
+        import traceback
+        logger.error(f"音频分析失败: {type(e).__name__}: {e}\n{traceback.format_exc()}")
+        detail = str(e) or type(e).__name__
+        raise HTTPException(status_code=500, detail=f"音频分析失败: {detail}")
 
     return {
         "success": True,
         "file_id": file_id,
         "profile": {
-            "duration_seconds": round(profile.get('duration_seconds', 0), 1),
-            "sample_rate": profile['sample_rate'],
-            "model": "OpenVoice",
+            "pitch_mean_hz": profile.get('pitch_mean_hz'),
+            "pitch_min_hz": profile.get('pitch_min_hz'),
+            "pitch_max_hz": profile.get('pitch_max_hz'),
+            "duration_seconds": profile.get('duration_seconds', 0),
+            "sample_rate": profile.get('sample_rate'),
+            "model": profile.get('model', 'OpenVoice'),
         },
     }
 

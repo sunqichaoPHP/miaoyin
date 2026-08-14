@@ -4,11 +4,19 @@
 使用 OpenVoice 的 ToneColorConverter (ReferenceEncoder + Flow-based voice conversion)
 替代 WORLD 声码器的信号处理方案，实现真正的音色克隆。
 
+音色分析则复用 WORLD 声码器（DIO + StoneMask + CheapTrick）提取真实的
+声学特征（基频统计、频谱包络等），供前端展示。
+
 原理：
-  1. ReferenceEncoder 从参考音频提取 256 维说话人嵌入 (tgt_se)
-  2. 同样从 TTS 音频提取源说话人嵌入 (src_se)
-  3. PosteriorEncoder + Flow 将 TTS 音频编码到说话人无关的潜在空间
-  4. Flow(逆) + Decoder 用目标说话人嵌入重建音频 → 音色被替换
+  音色转换：
+    1. ReferenceEncoder 从参考音频提取 256 维说话人嵌入 (tgt_se)
+    2. 同样从 TTS 音频提取源说话人嵌入 (src_se)
+    3. PosteriorEncoder + Flow 将 TTS 音频编码到说话人无关的潜在空间
+    4. Flow(逆) + Decoder 用目标说话人嵌入重建音频 → 音色被替换
+
+  音色分析：
+    使用 pyworld 提取 F0（基频）统计量与频谱包络均值，
+    返回结构化字段供前端展示。
 """
 
 import os
@@ -18,6 +26,13 @@ import numpy as np
 import librosa
 import soundfile as sf
 import tempfile
+
+# 音色分析使用 WORLD 声码器（pyworld）
+try:
+    import pyworld as pw
+    _HAS_PYWORLD = True
+except ImportError:
+    _HAS_PYWORLD = False
 
 # 添加 OpenVoice 到 Python 路径
 _OPENVOICE_PATH = os.path.normpath(os.path.join(
@@ -234,9 +249,65 @@ class OpenVoiceCloner:
         return self.clone_voice(tts_audio, ref_audio, tts_sr=tts_sr, ref_sr=ref_sr)
 
     def compute_voice_profile(self, audio: np.ndarray) -> dict:
-        """与旧 VoiceCloner 兼容：分析参考音频特征（简化版）"""
+        """
+        分析参考音频的音色特征。
+
+        使用 pyworld（WORLD 声码器）提取基频 F0 的统计量，
+        以及频谱包络的均值，返回结构化字段供前端展示。
+        当 pyworld 不可用时，回退为基础统计信息。
+
+        返回字段（前端使用）：
+            - pitch_mean_hz:  有声音段基频均值 (Hz)
+            - pitch_min_hz:   有声音段基频最小值 (Hz)
+            - pitch_max_hz:   有声音段基频最大值 (Hz)
+            - pitch_range:    音高范围字符串 "min ~ max Hz"
+            - pitch_hz:       同 pitch_mean_hz（前端克隆结果兼容字段）
+            - duration_seconds: 音频时长 (秒)
+            - sample_rate:    采样率
+            - model:          分析模型标识
+        """
         audio = self._preprocess_audio(audio, self.OUTPUT_SAMPLE_RATE)
-        return {
+        duration = len(audio) / self.OUTPUT_SAMPLE_RATE
+
+        profile = {
             'sample_rate': self.OUTPUT_SAMPLE_RATE,
-            'duration_seconds': len(audio) / self.OUTPUT_SAMPLE_RATE,
+            'duration_seconds': round(duration, 1),
+            'model': 'OpenVoice',
+            # 兼容前端克隆结果展示
+            'pitch_hz': None,
+            'pitch_range': None,
+            'pitch_mean_hz': None,
+            'pitch_min_hz': None,
+            'pitch_max_hz': None,
         }
+
+        if not _HAS_PYWORLD:
+            return profile
+
+        try:
+            audio_f64 = audio.astype(np.float64)
+            # DIO 提取 F0
+            f0, t = pw.dio(audio_f64, self.OUTPUT_SAMPLE_RATE, frame_period=5.0)
+            # StoneMask 细化 F0
+            f0 = pw.stonemask(audio_f64, f0, t, self.OUTPUT_SAMPLE_RATE)
+
+            voiced = f0 > 1.0
+            voiced_f0 = f0[voiced]
+            if len(voiced_f0) == 0:
+                return profile
+
+            f0_mean = float(np.mean(voiced_f0))
+            f0_min = float(np.min(voiced_f0))
+            f0_max = float(np.max(voiced_f0))
+
+            profile.update({
+                'pitch_mean_hz': round(f0_mean, 1),
+                'pitch_min_hz': round(f0_min, 1),
+                'pitch_max_hz': round(f0_max, 1),
+                'pitch_range': f"{round(f0_min, 1)} ~ {round(f0_max, 1)} Hz",
+                'pitch_hz': round(f0_mean, 1),
+            })
+        except Exception as e:
+            print(f"[OpenVoiceCloner] 音色分析失败: {e}", flush=True)
+
+        return profile

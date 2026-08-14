@@ -92,6 +92,11 @@ function hideLoading() {
 }
 
 function showError(msg) {
+    // 网络错误给更友好的提示
+    if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
+        msg = '无法连接到服务器，请检查服务是否正在运行';
+    }
+    // 显示更详细的错误（支持多行）
     alert('❌ ' + msg);
     hideLoading();
 }
@@ -112,16 +117,16 @@ function updateUIState() {
 // ============ 字符计数 ============
 textInput.addEventListener('input', () => {
     const len = textInput.value.length;
-    charCount.textContent = `${len}/500`;
+    charCount.textContent = `${len}/2000`;
     charCount.className = 'char-count';
-    if (len > 400) charCount.classList.add('warning');
-    if (len >= 480) charCount.classList.add('danger');
+    if (len > 1600) charCount.classList.add('warning');
+    if (len >= 1900) charCount.classList.add('danger');
     updateUIState();
 });
 
 ttsTextInput.addEventListener('input', () => {
     const len = ttsTextInput.value.length;
-    ttsCharCount.textContent = `${len}/500`;
+    ttsCharCount.textContent = `${len}/2000`;
 });
 
 // ============ 参数滑块 ============
@@ -452,8 +457,9 @@ function displayCloneResult(data) {
 
     // 显示音色特征
     if (data.voice_profile) {
-        profilePitch.textContent = data.voice_profile.pitch_hz + ' Hz';
-        profileRange.textContent = data.voice_profile.pitch_range;
+        const vp = data.voice_profile;
+        profilePitch.textContent = vp.pitch_hz != null ? vp.pitch_hz + ' Hz' : '--';
+        profileRange.textContent = vp.pitch_range != null ? vp.pitch_range : '--';
         voiceProfileEl.classList.remove('hidden');
     }
 
@@ -507,8 +513,12 @@ analyzeBtn.addEventListener('click', async () => {
         const data = await resp.json();
         const p = data.profile;
 
-        profilePitch.textContent = p.pitch_mean_hz + ' Hz';
-        profileRange.textContent = p.pitch_min_hz + ' ~ ' + p.pitch_max_hz + ' Hz';
+        profilePitch.textContent = p.pitch_mean_hz != null ? p.pitch_mean_hz + ' Hz' : '--';
+        if (p.pitch_min_hz != null && p.pitch_max_hz != null) {
+            profileRange.textContent = p.pitch_min_hz + ' ~ ' + p.pitch_max_hz + ' Hz';
+        } else {
+            profileRange.textContent = '--';
+        }
 
         voiceProfileEl.classList.remove('hidden');
         outputResult.classList.remove('hidden');

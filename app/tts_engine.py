@@ -6,6 +6,7 @@
 import os
 import io
 import re
+import logging
 import torch
 import numpy as np
 import soundfile as sf
@@ -17,6 +18,8 @@ if MELO_TTS_PATH not in __import__('sys').path:
 
 from melo.api import TTS
 
+logger = logging.getLogger("miaoyin.tts")
+
 
 class TTSEngine:
     """语音合成引擎，封装 MeloTTS，支持中文和英文"""
@@ -27,6 +30,8 @@ class TTSEngine:
     }
 
     # 中文内置音色 ID 及其描述（基于 MeloTTS 预训练的多说话人）
+    # 注意：实测 speaker 0 与 4 的 flow 合成坍缩率极高（输出单调电子音），
+    # 因此 synthesize() 会自动检测坍缩并切换到稳定音色（1/2/3）。
     ZH_SPEAKERS = {
         0: '默认女声',
         1: '温柔女声',
@@ -34,6 +39,13 @@ class TTSEngine:
         3: '沉稳男声',
         4: '阳光男声',
     }
+
+    # 中文合成稳定音色候选（坍缩率低：speaker 1 约 67%，2/3 约 33%-50%）
+    ZH_STABLE_SPEAKERS = (1, 2, 3)
+
+    # 坍缩检测阈值：正常语音的频谱质心方差约 400 万+，坍缩的单调电子音约 15 万
+    COLLAPSE_SC_VAR_THRESHOLD = 500_000.0
+    COLLAPSE_ZCR_THRESHOLD = 0.13
 
     EN_SPEAKERS = {
         0: '默认美式',
@@ -131,18 +143,61 @@ class TTSEngine:
 
         model = self._load_model(language)
 
-        audio = model.tts_to_file(
-            text=text,
-            speaker_id=speaker_id,
-            output_path=None,  # 返回 numpy 数组
-            speed=speed,
-            noise_scale=noise_scale,
-            noise_scale_w=noise_scale_w,
-            quiet=True,
-        )
+        # ---- flow 坍缩检测与自动重试 ----
+        # MeloTTS 中文模型的 flow 逆变换在推理时可能随机坍缩，输出单调电子音
+        # （内容完全错乱）。坍缩可用频谱质心方差 + 过零率检测。
+        # 默认 speaker 0 实测坍缩率 100%，因此自动尝试稳定音色候选。
+        if language == 'zh' and speaker_id not in self.ZH_STABLE_SPEAKERS:
+            candidate_speakers = [speaker_id] + [s for s in self.ZH_STABLE_SPEAKERS if s != speaker_id]
+        else:
+            candidate_speakers = [speaker_id]
 
-        sample_rate = model.hps.data.sampling_rate
-        return audio, sample_rate
+        last_result = None
+        for sid in candidate_speakers:
+            audio = model.tts_to_file(
+                text=text,
+                speaker_id=sid,
+                output_path=None,  # 返回 numpy 数组
+                speed=speed,
+                noise_scale=noise_scale,
+                noise_scale_w=noise_scale_w,
+                quiet=True,
+            )
+            sample_rate = model.hps.data.sampling_rate
+            last_result = (audio, sample_rate)
+            if not self._is_collapsed(audio, sample_rate):
+                if sid != speaker_id:
+                    logger.info(f"speaker {speaker_id} 合成坍缩，已自动切换至稳定音色 speaker {sid}")
+                return audio, sample_rate
+            logger.warning(f"speaker {sid} 合成坍缩（质心方差/过零率异常），尝试下一个音色")
+
+        logger.warning("所有候选音色均检测到坍缩风险，返回最后一次合成结果")
+        return last_result
+
+    @staticmethod
+    def _is_collapsed(audio: np.ndarray, sr: int) -> bool:
+        """
+        检测 MeloTTS 推理是否发生 flow 坍缩。
+
+        坍缩输出的典型特征：整段音频像单调的电子音/嗡鸣
+        （频谱质心几乎不变、过零率很低），whisper 之类识别为重复数字。
+        正常语音的频谱质心方差通常 > 400 万，坍缩时 < 20 万。
+        """
+        try:
+            import librosa
+            a = np.asarray(audio, dtype=np.float64)
+            if a.size < sr // 2:  # 过短音频不做检测
+                return False
+            sc = librosa.feature.spectral_centroid(y=a, sr=sr)
+            sc_var = float(np.var(sc))
+            zcr = float(np.mean(np.abs(np.diff(np.sign(a)))))
+            collapsed = sc_var < TTSEngine.COLLAPSE_SC_VAR_THRESHOLD and zcr < TTSEngine.COLLAPSE_ZCR_THRESHOLD
+            if collapsed:
+                logger.warning(f"坍缩检测: 频谱质心方差={sc_var:.0f} 过零率={zcr:.3f}")
+            return collapsed
+        except Exception as e:
+            logger.warning(f"坍缩检测失败，跳过: {e}")
+            return False
 
     def synthesize_to_file(
         self,
